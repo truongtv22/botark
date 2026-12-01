@@ -536,6 +536,17 @@ export const GROK_CHANNELS = {
   mcpStatus: 'bothub:grok:mcp-status'
 } as const
 
+/** Connection info for the loopback Grok control MCP endpoint. */
+export interface GrokControlMcpInfo {
+  url: string
+  token: string
+}
+
+export interface GrokControlMcpStatus {
+  running: boolean
+  url?: string
+}
+
 export type GrokMainEvent =
   | {
       type: 'auth'

@@ -158,6 +158,7 @@ export interface BotHubState {
     | 'ds-bot-accounts'
     | 'mcp-hub'
     | 'mobile-sync'
+    | 'grok-mcp'
     | 'proxy-pool'
   /** Active document/article opened in the right-side Split-Pane Document Canvas. */
   activeDocument: import('@/components/chat/NativeDocumentDialog').NativeDocumentTarget | null
@@ -209,6 +210,7 @@ export interface BotHubState {
       | 'ds-bot-accounts'
       | 'mcp-hub'
       | 'mobile-sync'
+      | 'grok-mcp'
       | 'proxy-pool'
   ) => void
   openPalette: (query?: string) => void

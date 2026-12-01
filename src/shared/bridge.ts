@@ -32,6 +32,8 @@ import type {
   GrokAuthSessionPayload,
   GrokRpcRequest,
   GrokRpcResponse,
+  GrokControlMcpInfo,
+  GrokControlMcpStatus,
   HarkMainEvent,
   HarkOpenLoginRequest,
   HarkImportCredentialsRequest,
@@ -203,6 +205,10 @@ export interface GrokBridge {
   /** ConnectRPC unary via main process (List/Send/Transcript/approvals) — avoids CORS. */
   rpc(request: GrokRpcRequest): Promise<GrokRpcResponse>
   onEvent(listener: (event: GrokMainEvent) => void): () => void
+  /** Start the loopback Grok control MCP endpoint; returns URL + bearer token. */
+  mcpStart(): Promise<GrokControlMcpInfo>
+  mcpStop(): Promise<GrokControlMcpStatus>
+  mcpStatus(): Promise<GrokControlMcpStatus>
 }
 
 

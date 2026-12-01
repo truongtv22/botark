@@ -143,7 +143,10 @@ const bridge: BotHubBridge = {
       const handler = (_event: unknown, payload: GrokMainEvent) => listener(payload)
       ipcRenderer.on(GROK_CHANNELS.event, handler)
       return () => ipcRenderer.removeListener(GROK_CHANNELS.event, handler)
-    }
+    },
+    mcpStart: () => ipcRenderer.invoke(GROK_CHANNELS.mcpStart),
+    mcpStop: () => ipcRenderer.invoke(GROK_CHANNELS.mcpStop),
+    mcpStatus: () => ipcRenderer.invoke(GROK_CHANNELS.mcpStatus)
   },
   hark: {
     openLogin: (request) => ipcRenderer.invoke(HARK_CHANNELS.openLogin, request),

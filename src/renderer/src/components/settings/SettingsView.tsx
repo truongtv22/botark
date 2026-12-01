@@ -15,6 +15,7 @@ import { platformIcon } from '@/lib/platformIcons'
 import { useBotStore, type BotHubState } from '@/store/botStore'
 import type { BotAccount } from '@/types'
 import { GeneralSettingsSection } from './GeneralSettingsSection'
+import { GrokMcpSettingsPanel } from './GrokMcpSettingsPanel'
 import { McpSettingsSection } from './McpSettingsSection'
 import { OverviewSection } from './OverviewSection'
 import { PlatformAccountsSection, indexBotsByAccount, useDotStoredMeta } from './PlatformAccountsSection'
@@ -121,6 +122,7 @@ export function SettingsView() {
       count: accountCount('ds-bot')
     },
     { id: 'mcp-hub', label: tr('MCP & Workspace'), icon: Server },
+    { id: 'grok-mcp', label: tr('Grok MCP Control'), icon: Server },
     { id: 'mobile-sync', label: tr('Mobile Sync'), icon: Smartphone },
     { id: 'proxy-pool', label: tr('Proxy pool'), icon: Server, count: proxyPool.pool.length },
     { id: 'general', label: tr('General & Security'), icon: Settings }
@@ -258,6 +260,11 @@ export function SettingsView() {
             {settingsTab === 'mcp-hub' && (
               <div className="flex flex-col gap-5 animate-veil-in">
                 <McpSettingsSection />
+              </div>
+            )}
+            {settingsTab === 'grok-mcp' && (
+              <div className="flex flex-col gap-5 animate-veil-in">
+                <GrokMcpSettingsPanel />
               </div>
             )}
           </div>
