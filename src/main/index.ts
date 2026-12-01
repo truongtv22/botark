@@ -2,6 +2,7 @@ import { DISPLAY_LOCALE_CHANNEL } from '@shared/displayLocale'
 import { getNativeDisplayLocale, setNativeDisplayLocale } from './nativeDisplayCopy'
 import { registerSlackIpc, stopSlack } from './slack/slackIpc'
 import { registerWorkspaceIpc, stopWorkspaces } from './mcp/hub'
+import { registerGrokControlIpc, startGrokControlMcp, stopGrokControlMcp } from './mcp/grokControlIpc'
 import { registerWorkspacePortalIpc, stopWorkspacePortals } from './mcp/workspacePortal'
 import { join } from 'node:path'
 import { app, autoUpdater, BrowserWindow, ipcMain, Menu, shell } from 'electron'
@@ -276,6 +277,7 @@ app.on('before-quit', (event) => {
     stopWorkspaces(),
     stopWorkspacePortals(),
     stopMobileSyncServer(),
+    stopGrokControlMcp(),
     closeAllLocalProxyBridges()
   ])
   const deadline = new Promise<void>((resolve) => {
@@ -297,6 +299,12 @@ app.whenReady().then(async () => {
   registerMuseIpc()
   registerUpdaterIpc()
   registerGrokIpc()
+  registerGrokControlIpc()
+  // Auto-start the loopback Grok control MCP endpoint with `BOTARK_GROK_MCP=1`
+  // (or persist a toggle in Settings once wired up).
+  if (process.env['BOTARK_GROK_MCP'] === '1') {
+    void startGrokControlMcp().catch(() => undefined)
+  }
   registerHarkIpc()
   registerDotIpc()
   registerHermesIpc()

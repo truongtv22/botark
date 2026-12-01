@@ -530,7 +530,10 @@ export const GROK_CHANNELS = {
   authStatus: 'bothub:grok:auth-status',
   getSession: 'bothub:grok:get-session',
   rpc: 'bothub:grok:rpc',
-  event: 'bothub:grok:event'
+  event: 'bothub:grok:event',
+  mcpStart: 'bothub:grok:mcp-start',
+  mcpStop: 'bothub:grok:mcp-stop',
+  mcpStatus: 'bothub:grok:mcp-status'
 } as const
 
 export type GrokMainEvent =
