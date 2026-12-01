@@ -1,6 +1,12 @@
 # Build BotArk desktop cho macOS Apple Silicon (arm64), unsigned.
 # Chạy thủ công từ tab Actions. Mỗi lần chạy tự tạo 1 GitHub Release
 # (tag desktop-v<version>-b<run_number>) kèm DMG/ZIP tải được công khai.
+#
+# GitHub's hosted macOS arm64 runners are frequently at capacity: a job that
+# is never acquired fails after ~15 min with "not acquired by Runner". This
+# workflow retries itself (up to 8 attempts, one `retry` dispatch apart) via
+# `gh workflow run` from inside the job, only while the failure is that
+# runner-acquisition error.
 name: Build macOS arm64 (unsigned)
 
 on:
@@ -10,6 +16,10 @@ on:
         description: 'Override version label (default: package.json version)'
         required: false
         type: string
+      attempt:
+        description: 'Internal retry counter (leave empty when starting manually)'
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -17,9 +27,7 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
-    # GitHub's hosted macOS arm64 queue can stall; give the runner 60 min to
-    # pick the job up and ~80 min for tests + electron-builder.
-    timeout-minutes: 150
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -71,3 +79,43 @@ jobs:
           path: dist-out/*
           retention-days: 30
           if-no-files-found: error
+
+  # Self-retry while GitHub is out of macOS arm64 capacity. Runs even when
+  # `build` failed; inspects the failure annotation pattern and re-dispatches
+  # with attempt+1 until MAX_ATTEMPTS. A real build failure never retries.
+  retry:
+    needs: build
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Re-dispatch on runner-acquisition failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATTEMPT: ${{ github.event.inputs.attempt }}
+          MAX_ATTEMPTS: '8'
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          attempt="${ATTEMPT:-1}"
+          echo "attempt ${attempt}/${MAX_ATTEMPTS}"
+          [ "${attempt}" -ge "${MAX_ATTEMPTS}" ] && { echo "max attempts reached"; exit 1; }
+          conclusion="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs" \
+            --jq '.jobs[0].conclusion' 2>/dev/null || echo unknown)"
+          [ "${conclusion}" = "failure" ] || exit 1
+          failed_step="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs" \
+            --jq '[.jobs[0].steps[] | select(.conclusion=="failure") | .name][0]' 2>/dev/null || echo '')"
+          # Only retry the specific "runner never picked the job up" case:
+          # build failed at its very first step (Checkout) or no failed step
+          # logged at all, which is how a never-acquired job fails.
+          if [ -n "${failed_step}" ] && [ "${failed_step}" != "Checkout" ]; then
+            echo "real build failure at step: ${failed_step}; not retrying"
+            exit 1
+          fi
+          echo "runner-acquisition failure — retrying in 20 min"
+          sleep 1200
+          gh workflow run macos-build.yml \
+            --repo "${GITHUB_REPOSITORY}" --ref main \
+            -f attempt="$((attempt + 1))" \
+            ${VERSION:+-f version="${VERSION}"} || \
+          gh workflow run macos-build.yml \
+            --repo "${GITHUB_REPOSITORY}" --ref main \
+            -f attempt="$((attempt + 1))"

@@ -1,6 +1,10 @@
 # Build BotArk iOS app thành IPA unsigned để sideload (Sideloadly/eSign/Feather).
 # Chạy thủ công từ tab Actions. Mỗi lần chạy tự tạo 1 GitHub Release
 # (tag ios-v<version>-b<run_number>) kèm IPA tải được công khai.
+#
+# Tự retry khi GitHub hết macOS runner: job không được cấp runner sau ~15 phút
+# sẽ fail với "not acquired by Runner" — job `retry` sẽ dispatch lại (tối đa 8
+# lần, cách nhau 20 phút). Lỗi build thật thì không retry.
 name: Build iOS IPA (unsigned)
 
 on:
@@ -10,6 +14,10 @@ on:
         description: 'Override version label (default: project.yml MARKETING_VERSION)'
         required: false
         type: string
+      attempt:
+        description: 'Internal retry counter (leave empty when starting manually)'
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -17,14 +25,8 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
-    # GitHub's hosted macOS arm64 queue can stall; give the runner 60 min to
-    # pick the job up and 90 min for the build itself.
-    timeout-minutes: 150
-    strategy:
-      max-parallel: 1
+    timeout-minutes: 120
     steps:
-      - name: Wait for runner acquisition
-        run: echo "GitHub may queue macOS jobs during capacity crunches"
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -74,3 +76,37 @@ jobs:
           path: BotArk-unsigned.ipa
           retention-days: 30
           if-no-files-found: error
+
+  retry:
+    needs: build
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Re-dispatch on runner-acquisition failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATTEMPT: ${{ github.event.inputs.attempt }}
+          MAX_ATTEMPTS: '8'
+          RUN_ID: ${{ github.run_id }}
+          VERSION: ${{ github.event.inputs.version }}
+        run: |
+          attempt="${ATTEMPT:-1}"
+          echo "attempt ${attempt}/${MAX_ATTEMPTS}"
+          [ "${attempt}" -ge "${MAX_ATTEMPTS}" ] && { echo "max attempts reached"; exit 1; }
+          failed_step="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs" \
+            --jq '[.jobs[] | select(.conclusion=="failure") | ([.steps[] | select(.conclusion=="failure") | .name][0] // "no-step")][0]' 2>/dev/null || echo '')"
+          # Only retry the "runner never picked the job up" case: the first
+          # step (Checkout) failed, or no step ever started.
+          if [ -n "${failed_step}" ] && [ "${failed_step}" != "Checkout" ] && [ "${failed_step}" != "no-step" ]; then
+            echo "real build failure at step: ${failed_step}; not retrying"
+            exit 1
+          fi
+          echo "runner-acquisition failure — retrying in 20 min"
+          sleep 1200
+          gh workflow run ios-build.yml \
+            --repo "${GITHUB_REPOSITORY}" --ref main \
+            -f attempt="$((attempt + 1))" \
+            ${VERSION:+-f version="${VERSION}"} || \
+          gh workflow run ios-build.yml \
+            --repo "${GITHUB_REPOSITORY}" --ref main \
+            -f attempt="$((attempt + 1))"
