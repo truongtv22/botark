@@ -87,7 +87,7 @@ jobs:
   # condition must accept both.
   retry:
     needs: build
-    if: failure() || cancelled()
+    if: needs.build.result == 'failure' || needs.build.result == 'cancelled'
     runs-on: ubuntu-latest
     steps:
       - name: Re-dispatch on runner-acquisition failure

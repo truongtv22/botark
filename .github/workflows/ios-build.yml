@@ -80,7 +80,7 @@ jobs:
   retry:
     needs: build
     # A never-acquired runner job ends `cancelled` (not `failure`) — accept both.
-    if: failure() || cancelled()
+    if: needs.build.result == 'failure' || needs.build.result == 'cancelled'
     runs-on: ubuntu-latest
     steps:
       - name: Re-dispatch on runner-acquisition failure
