@@ -1,9 +1,18 @@
 # Build BotArk iOS app thành IPA unsigned để sideload (Sideloadly/eSign/Feather).
-# Chạy thủ công từ tab Actions. Artifact: BotArk-unsigned-ipa
+# Chạy thủ công từ tab Actions. Mỗi lần chạy tự tạo 1 GitHub Release
+# (tag ios-v<version>-b<run_number>) kèm IPA tải được công khai.
 name: Build iOS IPA (unsigned)
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Override version label (default: project.yml MARKETING_VERSION)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -34,6 +43,23 @@ jobs:
           cp -R build/SYM/Release-iphoneos/BotArk.app Payload/
           zip -qry BotArk-unsigned.ipa Payload
           ls -lh BotArk-unsigned.ipa
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.event.inputs.version }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          version="${VERSION:-$(grep -m1 -E 'MARKETING_VERSION' ios/BotArk/project.yml | awk '{print $2}' | tr -d '"')}"
+          tag="ios-v${version}-b${RUN_NUMBER}"
+          notes="BotArk for iOS **${version}** — **unsigned** IPA of commit ${GITHUB_SHA::7}.
+
+          Minimum iOS 17+. Sideload with eSign/Feather/Sideloadly (free Apple ID → re-sign every 7 days).
+          Companion app for BotArk Desktop — pair over LAN/QR, or AirDrop a \`.botark-sync\` bundle."
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+            --title "BotArk iOS ${version} (unsigned IPA)" \
+            --notes "$notes" \
+            BotArk-unsigned.ipa
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4

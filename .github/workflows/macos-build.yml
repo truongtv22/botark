@@ -1,9 +1,18 @@
 # Build BotArk desktop cho macOS Apple Silicon (arm64), unsigned.
-# Chạy thủ công từ tab Actions. Artifact: BotArk-macos-arm64
+# Chạy thủ công từ tab Actions. Mỗi lần chạy tự tạo 1 GitHub Release
+# (tag desktop-v<version>-b<run_number>) kèm DMG/ZIP tải được công khai.
 name: Build macOS arm64 (unsigned)
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Override version label (default: package.json version)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -33,11 +42,27 @@ jobs:
       - name: Collect artifacts
         run: |
           mkdir -p dist-out
-          cp release/*.dmg release/*.zip release/*.blockmap dist-out/ 2>/dev/null || true
-          cp release/latest-mac.yml dist-out/ 2>/dev/null || true
+          cp release/*.dmg release/*.zip dist-out/
           ls -lh dist-out/
 
-      - name: Upload DMG artifact
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.event.inputs.version }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          version="${VERSION:-$(node -p "require('./package.json').version")}"
+          tag="desktop-v${version}-b${RUN_NUMBER}"
+          notes="BotArk **${version}** — macOS Apple Silicon (arm64), **unsigned** build of commit ${GITHUB_SHA::7}.
+
+          Includes the Grok MCP Control feature.
+          First launch on macOS: right-click → Open, or \`xattr -cr /Applications/BotArk.app\` (Gatekeeper, app is unsigned)."
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+            --title "BotArk ${version} (macOS arm64, unsigned)" \
+            --notes "$notes" \
+            dist-out/*
+
+      - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: BotArk-macos-arm64
