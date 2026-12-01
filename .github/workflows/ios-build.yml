@@ -79,25 +79,29 @@ jobs:
 
   retry:
     needs: build
-    if: failure()
+    # A never-acquired runner job ends `cancelled` (not `failure`) — accept both.
+    if: failure() || cancelled()
     runs-on: ubuntu-latest
     steps:
       - name: Re-dispatch on runner-acquisition failure
         env:
           GH_TOKEN: ${{ github.token }}
           ATTEMPT: ${{ github.event.inputs.attempt }}
+          VERSION: ${{ github.event.inputs.version }}
           MAX_ATTEMPTS: '8'
           RUN_ID: ${{ github.run_id }}
-          VERSION: ${{ github.event.inputs.version }}
         run: |
           attempt="${ATTEMPT:-1}"
           echo "attempt ${attempt}/${MAX_ATTEMPTS}"
           [ "${attempt}" -ge "${MAX_ATTEMPTS}" ] && { echo "max attempts reached"; exit 1; }
-          failed_step="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs" \
-            --jq '[.jobs[] | select(.conclusion=="failure") | ([.steps[] | select(.conclusion=="failure") | .name][0] // "no-step")][0]' 2>/dev/null || echo '')"
-          # Only retry the "runner never picked the job up" case: the first
-          # step (Checkout) failed, or no step ever started.
-          if [ -n "${failed_step}" ] && [ "${failed_step}" != "Checkout" ] && [ "${failed_step}" != "no-step" ]; then
+          job_json="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs" 2>/dev/null || echo '{}')"
+          conclusion="$(echo "$job_json" | jq -r '[.jobs[] | select(.name=="build") | .conclusion][0] // "unknown"')"
+          case "${conclusion}" in
+            failure|cancelled) ;;
+            *) echo "unexpected build conclusion: ${conclusion}"; exit 1 ;;
+          esac
+          failed_step="$(echo "$job_json" | jq -r '[.jobs[] | select(.name=="build") | ([.steps[] | select(.conclusion=="failure") | .name][0] // "")][0]')"
+          if [ -n "${failed_step}" ] && [ "${failed_step}" != "Checkout" ]; then
             echo "real build failure at step: ${failed_step}; not retrying"
             exit 1
           fi
