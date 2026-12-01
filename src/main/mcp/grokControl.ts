@@ -23,7 +23,7 @@ import {
   ListToolsRequestSchema,
   type Tool
 } from '@modelcontextprotocol/sdk/types.js'
-import { runGrokRpc } from '../grok/grokRpc'
+import { runGrokRpc, broadcastGrokEvent } from '../grok/grokRpc'
 import { getGrokAccountWatch } from '../grok/grokWatchManager'
 import { loadGrokCredential } from '../grok/grokSandAuth'
 import { readJsonFile } from '../jsonFile'
@@ -277,22 +277,46 @@ async function handleToolCall(
         const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
         const messageId = createId('tNu')
 
+        // Reuse the conversation+session the BotArk UI has bound to this agent,
+        // so the turn lands in the open chat and streams there in real time.
+        // Fall back to the default ('') session when the UI has no binding.
+        const handle = getGrokAccountWatch(accountId)
+        const bound = handle?.findBoundConversation(botId)
+        const sessionId = bound?.sessionId ?? ''
+        const uiConversationId = bound?.conversationId
+
         // Watermark before send so watchUntilReply only sees the new turn.
         let afterSeq = '0'
         try {
           afterSeq = maxUpdatedSeqOf(await callGrok({
-            accountId, timeZone, op: 'listTranscriptEntries', agentId: botId, sessionId: '', limit: 5
+            accountId, timeZone, op: 'listTranscriptEntries', agentId: botId, sessionId, limit: 5
           }))
         } catch { /* first turn — watermark 0 is fine */ }
 
         await callGrok({
           accountId, timeZone, op: 'sendUserMessage', agentId: botId, messageId, text,
-          sessionId: '', sentAtMs: Date.now()
+          sessionId, sentAtMs: Date.now()
         })
 
+        // Show the incoming user bubble immediately in the open UI chat (the
+        // transcript watch only publishes assistant entries).
+        if (uiConversationId) {
+          broadcastGrokEvent({
+            type: 'stream',
+            accountId,
+            conversationId: uiConversationId,
+            agentId: botId,
+            sessionId: sessionId || undefined,
+            messageId: `mcp_${messageId}`,
+            text,
+            done: true
+          })
+        }
+
         const watched = (await callGrok({
-          accountId, timeZone, op: 'watchUntilReply', agentId: botId, sessionId: '',
-          conversationId: `mcp-${messageId}`, afterUpdatedSeq: afterSeq, afterMessageId: messageId, timeoutMs
+          accountId, timeZone, op: 'watchUntilReply', agentId: botId, sessionId,
+          conversationId: uiConversationId ?? `mcp-${messageId}`,
+          afterUpdatedSeq: afterSeq, afterMessageId: messageId, timeoutMs
         })) as {
           text?: string
           messages?: Array<{ text?: string }>

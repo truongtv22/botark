@@ -51,6 +51,8 @@ export interface GrokAccountWatchHandle {
   stop: () => void
   rebindNetwork: () => void
   watchesSession: (agentId: string, sessionId: string) => boolean
+  /** UI conversation bound to an agent — external sends (MCP) reuse its session so replies stream into the same chat. */
+  findBoundConversation: (agentId: string) => { conversationId: string; sessionId: string } | undefined
   updateTargets: (
     agentIds?: string[],
     conversationMap?: Record<string, string | string[]>,
@@ -175,6 +177,19 @@ class AccountWatchController implements GrokAccountWatchHandle {
 
   watchesSession(agentId: string, sessionId: string): boolean {
     return this.cursors.has(grokSessionKey(agentId, sessionId))
+  }
+
+  findBoundConversation(agentId: string): { conversationId: string; sessionId: string } | undefined {
+    // Prefer a session-pinned conversation (an open UI chat with a live session);
+    // otherwise any conversation bound to this agent.
+    for (const [conversationId, bound] of this.conversations) {
+      if (bound.agentId !== agentId) continue
+      if (bound.sessionId) return { conversationId, sessionId: bound.sessionId }
+    }
+    for (const [conversationId, bound] of this.conversations) {
+      if (bound.agentId === agentId) return { conversationId, sessionId: bound.sessionId }
+    }
+    return undefined
   }
 
   updateTargets(
