@@ -17,8 +17,14 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 90
+    # GitHub's hosted macOS arm64 queue can stall; give the runner 60 min to
+    # pick the job up and 90 min for the build itself.
+    timeout-minutes: 150
+    strategy:
+      max-parallel: 1
     steps:
+      - name: Wait for runner acquisition
+        run: echo "GitHub may queue macOS jobs during capacity crunches"
       - name: Checkout
         uses: actions/checkout@v4
 
