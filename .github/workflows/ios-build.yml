@@ -1,0 +1,44 @@
+# Build BotArk iOS app thành IPA unsigned để sideload (Sideloadly/eSign/Feather).
+# Chạy thủ công từ tab Actions. Artifact: BotArk-unsigned-ipa
+name: Build iOS IPA (unsigned)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build app (unsigned, device)
+        run: |
+          xcodebuild \
+            -project ios/BotArk/BotArk.xcodeproj \
+            -target BotArk \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Pack IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/BotArk.app Payload/
+          zip -qry BotArk-unsigned.ipa Payload
+          ls -lh BotArk-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BotArk-unsigned-ipa
+          path: BotArk-unsigned.ipa
+          retention-days: 30
+          if-no-files-found: error
