@@ -1,0 +1,58 @@
+# Watchdog: nếu build macOS arm64 gần nhất fail vì không được cấp runner
+# (job "build" kết thúc cancelled với 0 step), dispatch lại — bất kể vì sao
+# điều kiện `if` nội bộ của workflow bị GitHub đánh skip. Chỉ retry khi:
+#  - run gần nhất là workflow_dispatch của macos-build.yml, và
+#  - build job chưa từng chạy step nào (runner-starvation), và
+#  - chưa vượt MAXAttempts tính từ lần dispatch thành công build thật.
+# Nhịp 30 phút, chỉ chạy tối đa 1 lần mỗi giờ khi có failure (skip nếu run
+# mới nhất đã success hoặc đang in_progress/queued).
+name: macOS build watchdog
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  re-dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check last run and re-dispatch on runner starvation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAX_CONSECUTIVE: '8'
+        run: |
+          last="$(gh api 'repos/truongtv22/botark/actions/workflows/macos-build.yml/runs?per_page=1' --jq '.workflow_runs[0]')"
+          status="$(echo "$last" | jq -r '.status')"
+          conclusion="$(echo "$last" | jq -r '.conclusion // "none"')"
+          run_id="$(echo "$last" | jq -r '.id')"
+          echo "last run $run_id: status=$status conclusion=$conclusion"
+          if [ "$status" != "completed" ]; then
+            echo "still running or queued — nothing to do"; exit 0
+          fi
+          if [ "$conclusion" = "success" ]; then
+            echo "last build succeeded — nothing to do"; exit 0
+          fi
+          # Count consecutive starved runs (cancelled + zero executed steps) ending at the latest.
+          starved=0
+          for run in $(gh api 'repos/truongtv22/botark/actions/workflows/macos-build.yml/runs?per_page=10' --jq '.workflow_runs[] | select(.status=="completed") | .id'); do
+            steps_ran="$(gh api "repos/truongtv22/botark/actions/runs/$run/jobs" --jq '[.jobs[] | select(.name=="build") | ([.steps[]?]|length)][0] // 0')"
+            conc="$(gh api "repos/truongtv22/botark/actions/runs/$run/jobs" --jq '[.jobs[] | select(.name=="build") | .conclusion][0]')"
+            if [ "$conc" = "cancelled" ] && [ "${steps_ran:-0}" -eq 0 ]; then
+              starved=$((starved + 1))
+            else
+              break
+            fi
+          done
+          echo "consecutive starved runs: $starved"
+          if [ "$starved" -ge "$MAX_CONSECUTIVE" ]; then
+            echo "max consecutive attempts reached — giving up until the next manual dispatch"; exit 1
+          fi
+          if [ "$starved" -eq 0 ]; then
+            echo "latest failure was a real build failure — not re-dispatching"; exit 1
+          fi
+          echo "runner starvation confirmed — re-dispatching"
+          gh workflow run macos-build.yml --repo truongtv22/botark --ref main -f attempt="$((starved + 1))"
