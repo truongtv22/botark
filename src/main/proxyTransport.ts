@@ -148,6 +148,21 @@ export function closeProxySocket(socket: Duplex): Promise<void> {
   })
 }
 
+/**
+ * Electron `net.fetch` reads the whole underlying ArrayBuffer of a request
+ * body instead of the Buffer's view. `Buffer.from(base64)` hands back a view
+ * into Node's shared 8 KiB pool (byteOffset > 0), and Chromium then rejects
+ * the mismatched/pooled array with `net::ERR_INVALID_ARGUMENT` — attachment
+ * image uploads always hit this. Copy pooled Buffers to a standalone
+ * ArrayBuffer-backed Uint8Array before handing them to net.fetch.
+ */
+function standaloneBody(body: unknown): unknown {
+  if (body instanceof Uint8Array && (body.byteOffset !== 0 || body.buffer.byteLength !== body.length)) {
+    return new Uint8Array(body)
+  }
+  return body
+}
+
 function systemAwareFetch(input: string, init?: RequestInit): Promise<Response> {
   try {
     if (
@@ -157,7 +172,10 @@ function systemAwareFetch(input: string, init?: RequestInit): Promise<Response> 
       electron.net &&
       typeof electron.net.fetch === 'function'
     ) {
-      return electron.net.fetch(input, init as never) as unknown as Promise<Response>
+      return electron.net.fetch(input, {
+        ...(init as object),
+        body: standaloneBody(init?.body)
+      } as never) as unknown as Promise<Response>
     }
   } catch {
     /* fallback to global fetch in plain Node / unit tests */
