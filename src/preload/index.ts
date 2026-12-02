@@ -147,7 +147,8 @@ const bridge: BotHubBridge = {
     mcpStart: () => ipcRenderer.invoke(GROK_CHANNELS.mcpStart),
     mcpStop: () => ipcRenderer.invoke(GROK_CHANNELS.mcpStop),
     mcpStatus: () => ipcRenderer.invoke(GROK_CHANNELS.mcpStatus),
-    mcpRotate: () => ipcRenderer.invoke(GROK_CHANNELS.mcpRotate)
+    mcpRotate: () => ipcRenderer.invoke(GROK_CHANNELS.mcpRotate),
+    mcpSetAutoStart: (enabled: boolean) => ipcRenderer.invoke(GROK_CHANNELS.mcpSetAutoStart, enabled)
   },
   hark: {
     openLogin: (request) => ipcRenderer.invoke(HARK_CHANNELS.openLogin, request),

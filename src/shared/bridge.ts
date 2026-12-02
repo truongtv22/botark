@@ -211,6 +211,8 @@ export interface GrokBridge {
   mcpStatus(): Promise<GrokControlMcpStatus>
   /** Regenerate the persisted bearer token; restarts the endpoint when running. */
   mcpRotate(): Promise<GrokControlMcpInfo>
+  /** Persist the "start endpoint on app launch" toggle. */
+  mcpSetAutoStart(enabled: boolean): Promise<{ autoStart: boolean }>
 }
 
 

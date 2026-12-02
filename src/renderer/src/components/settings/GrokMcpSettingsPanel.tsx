@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { GrokControlMcpStatus } from '@shared/ipc'
 import { Check, Copy, Loader2, Power, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
+import { SwitchPill } from '@/components/ui/Controls'
 import { StatusBadge } from '@/components/ui/Status'
 import { getBridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
@@ -99,6 +100,18 @@ export function GrokMcpSettingsPanel() {
     }
   }
 
+  const handleAutoStart = async (enabled: boolean) => {
+    const grok = getBridge()?.grok
+    if (!grok?.mcpSetAutoStart) return
+    setError(undefined)
+    try {
+      const { autoStart } = await grok.mcpSetAutoStart(enabled)
+      setStatus((prev) => ({ ...(prev ?? { running: false }), autoStart }))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
   return (
     <div className="flex flex-col gap-4 animate-veil-in">
       <div className="rounded-2xl border border-line bg-surface p-4">
@@ -139,6 +152,16 @@ export function GrokMcpSettingsPanel() {
             <code className="truncate rounded-lg bg-hover px-2 py-1 text-[11.5px] text-ink-secondary">{status.url}</code>
           )}
         </div>
+        <label className="mt-3 flex w-fit cursor-pointer items-center gap-2.5">
+          <SwitchPill
+            checked={status?.autoStart === true}
+            onCheckedChange={(checked) => void handleAutoStart(checked)}
+            aria-label={desktopCopy('Tự khởi động endpoint khi mở BotArk', 'Start the endpoint when BotArk launches')}
+          />
+          <span className="text-[12.5px] text-ink-secondary">
+            {desktopCopy('Tự bật khi mở BotArk', 'Start automatically when BotArk launches')}
+          </span>
+        </label>
         {error && (
           <div role="alert" className="mt-3 rounded-xl border border-status-error/25 bg-status-error/8 px-3 py-2 text-[12.5px] text-status-error">
             {error}

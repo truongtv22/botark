@@ -3,6 +3,7 @@ import { getNativeDisplayLocale, setNativeDisplayLocale } from './nativeDisplayC
 import { registerSlackIpc, stopSlack } from './slack/slackIpc'
 import { registerWorkspaceIpc, stopWorkspaces } from './mcp/hub'
 import { registerGrokControlIpc, startGrokControlMcp, stopGrokControlMcp } from './mcp/grokControlIpc'
+import { getGrokControlAutoStart } from './mcp/grokControl'
 import { registerWorkspacePortalIpc, stopWorkspacePortals } from './mcp/workspacePortal'
 import { join } from 'node:path'
 import { app, autoUpdater, BrowserWindow, ipcMain, Menu, shell } from 'electron'
@@ -300,9 +301,9 @@ app.whenReady().then(async () => {
   registerUpdaterIpc()
   registerGrokIpc()
   registerGrokControlIpc()
-  // Auto-start the loopback Grok control MCP endpoint with `BOTARK_GROK_MCP=1`
-  // (or persist a toggle in Settings once wired up).
-  if (process.env['BOTARK_GROK_MCP'] === '1') {
+  // Start the loopback Grok control MCP endpoint automatically when the
+  // persisted Settings toggle is on (or forced with BOTARK_GROK_MCP=1).
+  if (process.env['BOTARK_GROK_MCP'] === '1' || getGrokControlAutoStart()) {
     void startGrokControlMcp().catch(() => undefined)
   }
   registerHarkIpc()

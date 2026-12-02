@@ -454,32 +454,68 @@ async function handleToolCall(
 }
 
 /**
- * Stable bearer token for the control endpoint. Generated once, persisted in
- * userData (mode 0600) and reused across app restarts so the MCP client config
- * in ~/.claude.json stays valid. `rotateGrokControlToken` regenerates it on
- * demand (Settings) — old token stops working immediately.
+ * Stable bearer token + endpoint settings, persisted in userData (mode 0600)
+ * across app restarts so the MCP client config in ~/.claude.json stays valid.
+ * `rotateGrokControlToken` regenerates the token on demand (Settings) — the
+ * old token stops working immediately.
  */
+const DEFAULT_CONTROL_PORT = 51333
+
 function tokenStorePath(): string {
   return join(app.getPath('userData'), 'grok-mcp-token.json')
 }
 
 interface TokenStoreFile {
   token?: string
+  /** Fixed port for the loopback endpoint (0 = pick a random free port). */
+  port?: number
+  /** Start the endpoint automatically when BotArk launches. */
+  autoStart?: boolean
+}
+
+function readControlStore(): TokenStoreFile {
+  return readJsonFile<TokenStoreFile>(tokenStorePath(), {}, (raw) => Boolean(raw) && typeof raw === 'object' && !Array.isArray(raw))
+}
+
+function writeControlStore(patch: TokenStoreFile): void {
+  writeJsonAtomic(tokenStorePath(), { ...readControlStore(), ...patch })
 }
 
 function readOrCreateToken(): string {
-  const store = readJsonFile<TokenStoreFile>(tokenStorePath(), {}, (raw) => Boolean(raw) && typeof raw === 'object' && !Array.isArray(raw))
-  const existing = typeof store.token === 'string' ? store.token.trim() : ''
+  const existing = readControlStore().token?.trim()
   if (existing) return existing
   const token = randomBytes(32).toString('base64url')
-  writeJsonAtomic(tokenStorePath(), { token })
+  writeControlStore({ token })
   return token
 }
 
 function rotateToken(): string {
   const token = randomBytes(32).toString('base64url')
-  writeJsonAtomic(tokenStorePath(), { token })
+  writeControlStore({ token })
   return token
+}
+
+/** Fixed listen port; falls back to an ephemeral port when it is taken. */
+function configuredPort(): number {
+  const port = Number(readControlStore().port)
+  return Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : DEFAULT_CONTROL_PORT
+}
+
+export function getGrokControlAutoStart(): boolean {
+  return readControlStore().autoStart === true
+}
+
+export function setGrokControlAutoStart(enabled: boolean): boolean {
+  writeControlStore({ autoStart: enabled })
+  return enabled
+}
+
+export function setGrokControlPort(port: number): number {
+  if (!Number.isInteger(port) || (port !== 0 && (port < 1024 || port > 65535))) {
+    throw new Error('Port must be 1024–65535 (or 0 for a random free port)')
+  }
+  writeControlStore({ port })
+  return port
 }
 
 function createControlEndpoint(): GrokControlEndpoint {
@@ -552,18 +588,23 @@ export async function startGrokControlMcp(): Promise<{ url: string; token: strin
   stopGrokControlMcp()
   const ep = createControlEndpoint()
   endpoint = ep
+  const preferredPort = configuredPort()
   await new Promise<void>((resolve, reject) => {
     ep.server.once('error', reject)
-    ep.server.listen(0, '127.0.0.1', () => {
-      const address = ep.server.address()
-      if (address && typeof address === 'object') {
-        ep.url = `http://127.0.0.1:${address.port}/mcp`
-        resolve()
-      } else {
-        reject(new Error('Grok control MCP listener unavailable'))
-      }
+    ep.server.listen(preferredPort, '127.0.0.1', () => resolve())
+  }).catch(async (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EADDRINUSE') throw error
+    // Preferred port taken (another instance?) — fall back to a free port.
+    await new Promise<void>((resolve, reject) => {
+      ep.server.once('error', reject)
+      ep.server.listen(0, '127.0.0.1', () => resolve())
     })
   })
+  const address = ep.server.address()
+  if (!address || typeof address === 'string') {
+    throw new Error('Grok control MCP listener unavailable')
+  }
+  ep.url = `http://127.0.0.1:${address.port}/mcp`
   return { url: ep.url, token: ep.token }
 }
 
