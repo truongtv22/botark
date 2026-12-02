@@ -2164,7 +2164,6 @@ function GrokComputerInspector({
     vncUrl?: string
     gatewayUrl?: string
   } | null>(null)
-  const [showVnc, setShowVnc] = useState(false)
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
@@ -2243,6 +2242,14 @@ function GrokComputerInspector({
     }
   }
 
+  const openVncInWindow = () => {
+    if (!boxDetail?.vncUrl) return
+    // The noVNC page needs its own window: an iframe inside the app gets
+    // blocked by cross-origin CSP and only renders a blank canvas.
+    const muse = getBridge()?.muse as { openHttps?: (url: string) => Promise<{ ok: true }> } | undefined
+    void muse?.openHttps?.(boxDetail.vncUrl).catch(() => window.open(boxDetail.vncUrl, '_blank', 'noopener,noreferrer'))
+  }
+
   return (
     <Section
       title={desktopCopy("云端沙盒电脑 (SandBox VM)", "Cloud sandbox (VM)")}
@@ -2263,8 +2270,8 @@ function GrokComputerInspector({
           </Button>
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => void recreateSandBox()}>{desktopCopy("保留数据重建", "Rebuild and keep data")}</Button>
           {boxDetail?.vncUrl && (
-            <Button size="sm" variant="primary" onClick={() => setShowVnc((v) => !v)}>
-              {showVnc ? desktopCopy("收起远程桌面", "Collapse Remote Desktop") : desktopCopy("预览 VNC 桌面", "Preview VNC desktop")}
+            <Button size="sm" variant="primary" onClick={openVncInWindow}>
+              {desktopCopy("打开 VNC 桌面", "Open VNC desktop")}
             </Button>
           )}
         </div>
@@ -2272,19 +2279,8 @@ function GrokComputerInspector({
         {boxDetail && (
           <div className="rounded-lg border border-line bg-sunken p-2 text-[11px] text-ink-secondary">
             {boxDetail.cluster && <p>Cluster: {boxDetail.cluster}</p>}
-            {boxDetail.podId && <p className="truncate">Pod: {boxDetail.podId}</p>}
-            {boxDetail.gatewayUrl && <p className="truncate">Gateway: {boxDetail.gatewayUrl}</p>}
-          </div>
-        )}
-
-        {showVnc && boxDetail?.vncUrl && (
-          <div className="overflow-hidden rounded-xl border border-line bg-black">
-            <iframe
-              src={boxDetail.vncUrl}
-              title="Grok Bot SandBox VNC"
-              className="h-56 w-full border-0"
-              sandbox="allow-scripts allow-same-origin allow-forms"
-            />
+            {boxDetail.podId && <p className="select-all break-all">Pod: {boxDetail.podId}</p>}
+            {boxDetail.gatewayUrl && <p className="select-all break-all">Gateway: {boxDetail.gatewayUrl}</p>}
           </div>
         )}
       </div>

@@ -19,6 +19,8 @@ export function isIncompatibleApiError(err: unknown): boolean {
   )
 }
 
+const MAX_ERROR_LENGTH = 400
+
 /**
  * Returns `undefined` for retired/incompatible/offline sidebar API errors (so the section
  * can quietly show its empty/unavailable state), or a concise single-line message for real errors.
@@ -28,5 +30,5 @@ export function cleanSidebarError(err: unknown): string | undefined {
   const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : String(err ?? '')
   const trimmed = raw.replace(/\s+/g, ' ').trim()
   if (!trimmed) return undefined
-  return trimmed.length > 140 ? `${trimmed.slice(0, 140)}…` : trimmed
+  return trimmed.length > MAX_ERROR_LENGTH ? `${trimmed.slice(0, MAX_ERROR_LENGTH)}…` : trimmed
 }
