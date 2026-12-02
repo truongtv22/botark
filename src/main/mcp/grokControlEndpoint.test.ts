@@ -6,20 +6,22 @@ const mocks = vi.hoisted(() => ({
   runGrokRpc: vi.fn(),
   loadGrokCredential: vi.fn(),
   getGrokAccountWatch: vi.fn(),
-  readJsonFile: vi.fn()
+  readJsonFile: vi.fn(),
+  writeJsonAtomic: vi.fn()
 }))
 
 vi.mock('../grok/grokRpc', () => ({ runGrokRpc: mocks.runGrokRpc }))
 vi.mock('../grok/grokSandAuth', () => ({ loadGrokCredential: mocks.loadGrokCredential }))
 vi.mock('../grok/grokWatchManager', () => ({ getGrokAccountWatch: mocks.getGrokAccountWatch }))
-vi.mock('../jsonFile', () => ({ readJsonFile: mocks.readJsonFile }))
+vi.mock('../jsonFile', () => ({ readJsonFile: mocks.readJsonFile, writeJsonAtomic: mocks.writeJsonAtomic }))
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp/test-user-data' } }))
 
 import { startGrokControlMcp, stopGrokControlMcp } from './grokControl'
 
 describe('grokControl MCP endpoint', () => {
   beforeEach(() => {
-    mocks.readJsonFile.mockReturnValue({ 'grok|user_1': {} })
+    mocks.readJsonFile.mockImplementation((_path: string, fallback: unknown) => fallback)
+    mocks.writeJsonAtomic.mockClear()
     mocks.loadGrokCredential.mockResolvedValue({ tokens: { accessToken: 'x' }, machineId: 'm' })
     mocks.getGrokAccountWatch.mockReturnValue(undefined)
     mocks.runGrokRpc.mockResolvedValue({
