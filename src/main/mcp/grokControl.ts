@@ -26,7 +26,7 @@ import {
 import { runGrokRpc, broadcastGrokEvent } from '../grok/grokRpc'
 import { getGrokAccountWatch } from '../grok/grokWatchManager'
 import { loadGrokCredential } from '../grok/grokSandAuth'
-import { readJsonFile } from '../jsonFile'
+import { readJsonFile, writeJsonAtomic } from '../jsonFile'
 import { createId } from '@shared/id'
 import type { GrokRpcRequest } from '@shared/ipc'
 
@@ -453,8 +453,37 @@ async function handleToolCall(
   }
 }
 
-function createControlEndpoint(): GrokControlEndpoint {
+/**
+ * Stable bearer token for the control endpoint. Generated once, persisted in
+ * userData (mode 0600) and reused across app restarts so the MCP client config
+ * in ~/.claude.json stays valid. `rotateGrokControlToken` regenerates it on
+ * demand (Settings) — old token stops working immediately.
+ */
+function tokenStorePath(): string {
+  return join(app.getPath('userData'), 'grok-mcp-token.json')
+}
+
+interface TokenStoreFile {
+  token?: string
+}
+
+function readOrCreateToken(): string {
+  const store = readJsonFile<TokenStoreFile>(tokenStorePath(), {}, (raw) => Boolean(raw) && typeof raw === 'object' && !Array.isArray(raw))
+  const existing = typeof store.token === 'string' ? store.token.trim() : ''
+  if (existing) return existing
   const token = randomBytes(32).toString('base64url')
+  writeJsonAtomic(tokenStorePath(), { token })
+  return token
+}
+
+function rotateToken(): string {
+  const token = randomBytes(32).toString('base64url')
+  writeJsonAtomic(tokenStorePath(), { token })
+  return token
+}
+
+function createControlEndpoint(): GrokControlEndpoint {
+  const token = readOrCreateToken()
   const http = createServer((req, res) => {
     if (
       req.url !== '/mcp' ||
@@ -546,6 +575,21 @@ export function stopGrokControlMcp(): void {
   ep.server.closeAllConnections()
 }
 
-export function grokControlMcpStatus(): { running: boolean; url?: string } {
-  return endpoint ? { running: true, url: endpoint.url } : { running: false }
+export function grokControlMcpStatus(): { running: boolean; url?: string; token?: string } {
+  if (!endpoint) return { running: false, token: readOrCreateToken() }
+  return { running: true, url: endpoint.url, token: endpoint.token }
+}
+
+/**
+ * Regenerate the persisted bearer token. The running endpoint keeps the old
+ * token until restarted, so callers should start/stop around this — the IPC
+ * layer restarts automatically when running.
+ */
+export async function rotateGrokControlToken(): Promise<{ url: string; token: string }> {
+  const wasRunning = endpoint !== undefined
+  stopGrokControlMcp()
+  rotateToken()
+  if (wasRunning) return startGrokControlMcp()
+  const token = readOrCreateToken()
+  return { url: '', token }
 }

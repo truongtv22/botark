@@ -209,6 +209,8 @@ export interface GrokBridge {
   mcpStart(): Promise<GrokControlMcpInfo>
   mcpStop(): Promise<GrokControlMcpStatus>
   mcpStatus(): Promise<GrokControlMcpStatus>
+  /** Regenerate the persisted bearer token; restarts the endpoint when running. */
+  mcpRotate(): Promise<GrokControlMcpInfo>
 }
 
 

@@ -8,6 +8,7 @@ import { ipcMain } from 'electron'
 import { GROK_CHANNELS } from '@shared/ipc'
 import {
   grokControlMcpStatus,
+  rotateGrokControlToken,
   startGrokControlMcp,
   stopGrokControlMcp
 } from './grokControl'
@@ -28,4 +29,6 @@ export function registerGrokControlIpc(): void {
   })
 
   ipcMain.handle(GROK_CHANNELS.mcpStatus, () => grokControlMcpStatus())
+
+  ipcMain.handle(GROK_CHANNELS.mcpRotate, async () => rotateGrokControlToken())
 }

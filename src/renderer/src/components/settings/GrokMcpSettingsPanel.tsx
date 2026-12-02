@@ -1,7 +1,7 @@
 import { desktopCopy, useDesktopLocale } from '@/lib/desktopCopy'
 import { useCallback, useEffect, useState } from 'react'
 import type { GrokControlMcpStatus } from '@shared/ipc'
-import { Check, Copy, Loader2, Power } from 'lucide-react'
+import { Check, Copy, Loader2, Power, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { StatusBadge } from '@/components/ui/Status'
 import { getBridge } from '@/lib/bridge'
@@ -66,7 +66,11 @@ export function GrokMcpSettingsPanel() {
     }
   }
 
-  const config = status?.running && info ? claudeCodeConfig(info.url, info.token) : ''
+  // Prefer the just-started info; fall back to the persisted token from status
+  // so the config block is visible right after an app restart.
+  const config = status?.running && (info ?? (status.url && status.token ? { url: status.url, token: status.token } : undefined))
+    ? claudeCodeConfig((info ?? { url: status.url!, token: status.token! }).url, (info ?? { url: status.url!, token: status.token! }).token)
+    : ''
 
   const handleCopy = async () => {
     if (!config) return
@@ -76,6 +80,22 @@ export function GrokMcpSettingsPanel() {
       setTimeout(() => setCopied(false), 1500)
     } catch {
       setError(desktopCopy('Không copy được vào clipboard', 'Could not copy to clipboard'))
+    }
+  }
+
+  const handleRotate = async () => {
+    const grok = getBridge()?.grok
+    if (!grok?.mcpRotate) return
+    setBusy(true)
+    setError(undefined)
+    try {
+      const rotated = await grok.mcpRotate()
+      setInfo(rotated)
+      setStatus(rotated.url ? { running: true, url: rotated.url } : { running: false })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -111,6 +131,10 @@ export function GrokMcpSettingsPanel() {
               ? desktopCopy('Dừng endpoint', 'Stop endpoint')
               : desktopCopy('Bật endpoint', 'Start endpoint')}
           </Button>
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => void handleRotate()}>
+            <RefreshCw className="size-3.5" aria-hidden />
+            {desktopCopy('Đổi token', 'Rotate token')}
+          </Button>
           {status?.running && status.url && (
             <code className="truncate rounded-lg bg-hover px-2 py-1 text-[11.5px] text-ink-secondary">{status.url}</code>
           )}
@@ -135,8 +159,8 @@ export function GrokMcpSettingsPanel() {
           </div>
           <p className="mt-1.5 text-[12px] text-ink-secondary">
             {desktopCopy(
-              'Token chỉ hiển thị ở đây một lần sau khi bật. Dán khối JSON này vào ~/.claude.json (hoặc MCP client khác) rồi khởi động lại client.',
-              'The token is only shown here, once, right after starting. Paste this JSON block into ~/.claude.json (or another MCP client) and restart it.'
+              'Token cố định giữa các lần khởi động lại BotArk — cấu hình chỉ cần dán một lần. Nút "Đổi token" tạo token mới (cập nhật lại config client).',
+              'The token persists across BotArk restarts — paste the config once. "Rotate token" generates a new one (update the client config after).'
             )}
           </p>
           <pre className={cn(

@@ -533,7 +533,8 @@ export const GROK_CHANNELS = {
   event: 'bothub:grok:event',
   mcpStart: 'bothub:grok:mcp-start',
   mcpStop: 'bothub:grok:mcp-stop',
-  mcpStatus: 'bothub:grok:mcp-status'
+  mcpStatus: 'bothub:grok:mcp-status',
+  mcpRotate: 'bothub:grok:mcp-rotate'
 } as const
 
 /** Connection info for the loopback Grok control MCP endpoint. */
@@ -545,6 +546,8 @@ export interface GrokControlMcpInfo {
 export interface GrokControlMcpStatus {
   running: boolean
   url?: string
+  /** Persisted bearer token — same value across restarts; shown only in the local Settings UI. */
+  token?: string
 }
 
 export type GrokMainEvent =
