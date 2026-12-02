@@ -15,6 +15,29 @@ import { createHash, randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { GrokServiceId } from '@shared/ipc'
 
+/**
+ * Presigned-PUT headers safe for Chromium's network stack. Electron
+ * `net.fetch` fails with `net::ERR_INVALID_ARGUMENT` when a header collides
+ * with what Chromium computes itself — a stale `content-length` from the
+ * presign response is the documented trigger (verified locally). Strip it
+ * and any header whose value Chromium cannot represent; Chromium derives
+ * content-length from the body automatically.
+ */
+function putHeadersForChromium(headers: Record<string, string> | undefined): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    if (!name || typeof value !== 'string') continue
+    if (name.toLowerCase() === 'content-length') continue
+    if (!/^[\x21-\x7e\x30-\x39]+$/.test(name)) continue
+    if (!/^[^\r\n]*$/.test(value)) continue
+    // eslint-disable-next-line no-control-regex
+    if (/[\x00-\x1f\x7f]/.test(value)) continue
+    if (/[^\x00-\xff]/.test(value)) continue
+    out[name] = value
+  }
+  return out
+}
+
 export const GROK_API_BASE = 'https://api2.cursor.sh'
 export const GROK_SERVICE = 'aiserver.v1.GrokBotService'
 
@@ -459,7 +482,7 @@ export class GrokConnectClient {
         if (!target.url) throw new Error(`Missing presigned URL for part ${partNumber}`)
         const putRes = await this.fetchImpl(target.url, {
           method: 'PUT',
-          headers: { ...(target.headers ?? {}) },
+          headers: putHeadersForChromium(target.headers),
           body: req.bytes.subarray(offset, offset + size),
           signal
         })
@@ -484,7 +507,7 @@ export class GrokConnectClient {
             : undefined)) as { url?: string; headers?: Record<string, string> } | null
       }
       if (!target?.url) throw new Error('Missing presigned PUT URL for attachment upload')
-      const headers: Record<string, string> = { ...(target.headers ?? {}) }
+      const headers = putHeadersForChromium(target.headers)
       if (
         req.mimeType &&
         !Object.keys(headers).some((k) => k.toLowerCase() === 'content-type')
@@ -549,9 +572,7 @@ export class GrokConnectClient {
     if (!uploadToken || !putUrl) {
       throw new Error('BeginGrokBotAgentFileUpload missing uploadToken or url')
     }
-    const headers: Record<string, string> = {
-      ...((begin['headers'] as Record<string, string> | undefined) ?? {})
-    }
+    const headers = putHeadersForChromium((begin['headers'] as Record<string, string> | undefined) ?? {})
     if (!Object.keys(headers).some((k) => k.toLowerCase() === 'content-type')) {
       headers['content-type'] = contentType
     }
