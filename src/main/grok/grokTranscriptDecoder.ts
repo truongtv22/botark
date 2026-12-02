@@ -248,6 +248,69 @@ export function extractGrokRichWidgets(
     }
   }
 
+  // Connector connect card (`type: "connector"`, variant connect/manage) —
+  // the official app renders this as a rich card with a Connect button.
+  // Payload shape (from live transcripts): message.connector is the service
+  // NAME (string), next to serverId + variant. Surface it as text_with_button
+  // so the chat shows the card and the button sends the connector name back
+  // to the bot to drive its own flow.
+  if (msgType === 'connector' || msg?.['connector']) {
+    const conn = asObj(msg?.['connector']) ?? {}
+    const name = str(conn['connector'] ?? conn['service'] ?? conn['name'] ?? msg?.['connector'])
+    if (name) {
+      // Live payload: variant/serverId sit at message level; an object
+      // `connector` value carries them nested — support both.
+      const variant = str(conn['variant'] ?? msg?.['variant']) || 'connect'
+      const serverId = str(conn['serverId'] ?? conn['server_id'] ?? msg?.['serverId'] ?? msg?.['server_id'])
+      const isManage = variant.toLowerCase().includes('manage') || variant.toLowerCase().includes('disconnect')
+      const text = isManage
+        ? `**${name}** — quản lý kết nối`
+        : `**${name}** — cho Grok Bot dùng ${name}`
+      out.push({
+        kind: 'text_with_button',
+        widgetId: `${entryId}_connector`,
+        text,
+        buttons: [
+          {
+            label: isManage ? 'Quản lý' : 'Kết nối',
+            actionText: isManage ? `quản lý kết nối ${name}` : `kết nối ${name}`,
+            ...(serverId ? { command: `connector:${name}:${serverId}` } : {})
+          }
+        ]
+      })
+    }
+  }
+
+  // Generic action-button card: assistant text + inline `buttons` / `actions`
+  // (e.g. "Máy tính — cần hành động" cards with Bỏ qua / Tôi xong rồi / Tiếp quản).
+  if (!msgType || msgType === 'text' || msgType === 'action-buttons' || msg?.['buttons'] || msg?.['actions']) {
+    const btnsRaw = msg?.['buttons'] ?? msg?.['actions']
+    if (Array.isArray(btnsRaw) && btnsRaw.length > 0) {
+      const buttons: Array<{ label: string; actionText?: string; url?: string; command?: string }> = []
+      for (const row of btnsRaw) {
+        const b = asObj(row)
+        if (!b) continue
+        const label = str(b['label'] ?? b['title'] ?? b['text'])
+        if (!label) continue
+        buttons.push({
+          label,
+          actionText: str(b['sendText'] ?? b['send_text'] ?? b['prompt'] ?? label) || undefined,
+          url: str(b['url'] ?? b['href']) || undefined,
+          command: str(b['command'] ?? b['action']) || undefined
+        })
+      }
+      const btnText = str(msg?.['text'] ?? msg?.['content'])
+      if (buttons.length > 0 && (btnText || textFromEntry(e))) {
+        out.push({
+          kind: 'text_with_button',
+          widgetId: `${entryId}_btns`,
+          text: btnText || textFromEntry(e),
+          buttons: buttons.slice(0, 8)
+        })
+      }
+    }
+  }
+
   return out.length > 0 ? out : undefined
 }
 

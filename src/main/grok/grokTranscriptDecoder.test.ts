@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   decodeTranscriptBody,
+  extractGrokRichWidgets,
   parseGrokMessagingCard,
   parseGrokTranscriptEntry
 } from './grokTranscriptDecoder'
@@ -306,5 +307,60 @@ describe('grokTranscriptDecoder', () => {
     expect(payCard.approval?.detail).toContain('49.00 USD')
     expect(payCard.approval?.detail).toContain('Vercel Inc.')
     expect(payCard.approval?.host).toBe('Vercel Inc.')
+  })
+
+  it('renders a connector connect card as text_with_button', () => {
+    const entry = {
+      id: 'e1',
+      entryKind: 'send-message',
+      message: { type: 'connector', connector: 'Render', serverId: '17568233', variant: 'connect' }
+    }
+    const widgets = extractGrokRichWidgets(entry, 'e1')
+    expect(widgets).toHaveLength(1)
+    const w = widgets![0]!
+    expect(w.kind).toBe('text_with_button')
+    if (w.kind !== 'text_with_button') return
+    expect(w.text).toContain('Render')
+    expect(w.buttons).toHaveLength(1)
+    expect(w.buttons[0]!.label).toBe('Kết nối')
+    expect(w.buttons[0]!.actionText).toContain('Render')
+    expect(w.buttons[0]!.command).toBe('connector:Render:17568233')
+  })
+
+  it('renders a connector manage card with a manage button', () => {
+    const entry = {
+      id: 'e2',
+      message: { type: 'connector', connector: 'Render', variant: 'manage' }
+    }
+    const widgets = extractGrokRichWidgets(entry, 'e2')
+    const w = widgets![0]!
+    expect(w.kind).toBe('text_with_button')
+    if (w.kind !== 'text_with_button') return
+    expect(w.buttons[0]!.label).toBe('Quản lý')
+    expect(w.text).toContain('quản lý kết nối')
+  })
+
+  it('renders assistant action-button cards as text_with_button', () => {
+    const entry = {
+      id: 'e3',
+      entryKind: 'assistant-message',
+      message: {
+        type: 'text',
+        text: 'Cần hành động: đăng nhập boxes.dev rồi bấm trả máy lại',
+        buttons: [
+          { label: 'Bỏ qua', sendText: 'bỏ qua' },
+          { label: 'Tôi xong rồi', sendText: 'tôi xong rồi' },
+          { label: 'Tiếp quản', sendText: 'tiếp quản' }
+        ]
+      }
+    }
+    const widgets = extractGrokRichWidgets(entry, 'e3')
+    expect(widgets).toHaveLength(1)
+    const w = widgets![0]!
+    expect(w.kind).toBe('text_with_button')
+    if (w.kind !== 'text_with_button') return
+    expect(w.text).toContain('boxes.dev')
+    expect(w.buttons.map((b) => b.label)).toEqual(['Bỏ qua', 'Tôi xong rồi', 'Tiếp quản'])
+    expect(w.buttons[1]!.actionText).toBe('tôi xong rồi')
   })
 })
