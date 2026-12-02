@@ -568,6 +568,8 @@ export type GrokMainEvent =
       messageId: string
       text: string
       done: boolean
+      /** Outgoing user bubble (message sent from outside the UI, e.g. via the MCP control surface). */
+      user?: boolean
       widgets?: MuseOptionWidgetView[]
       tools?: MuseToolCallView[]
       media?: MuseMediaPartView[]

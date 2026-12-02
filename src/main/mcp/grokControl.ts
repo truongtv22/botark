@@ -309,7 +309,8 @@ async function handleToolCall(
             sessionId: sessionId || undefined,
             messageId: `mcp_${messageId}`,
             text,
-            done: true
+            done: true,
+            user: true
           })
         }
 

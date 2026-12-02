@@ -192,6 +192,44 @@ export function startAdapterBridge(): () => void {
           return
         }
         if (event.type === "stream") {
+          // Outgoing user bubble from an external sender (MCP control surface):
+          // append it directly to the bound bot's chat, even when the watch has
+          // no conversation binding yet.
+          if (event.user && event.conversationId) {
+            const userBot = store.bots.find(
+              (b) =>
+                b.id === event.conversationId &&
+                b.platformId === "grok" &&
+                b.activeAccountId === event.accountId
+            )
+            if (userBot) {
+              store.receiveMessage({
+                id: event.messageId,
+                conversationId: userBot.id,
+                accountId: event.accountId,
+                ...(event.sessionId ? { sessionId: event.sessionId } : {}),
+                ...(userBot.selectedAgentId ? { agentId: userBot.selectedAgentId } : {}),
+                text: event.text,
+                createdAt: Date.now(),
+                ...(typeof (event as { authoritative?: boolean }).authoritative === "boolean"
+                  ? { authoritative: (event as { authoritative?: boolean }).authoritative }
+                  : {})
+              } as Parameters<typeof store.receiveMessage>[0] & { role?: string })
+              // Mark it as the user's own bubble, not a bot reply.
+              useBotStore.setState((s) => {
+                const list = s.messages[userBot.id] ?? []
+                return {
+                  messages: {
+                    ...s.messages,
+                    [userBot.id]: list.map((m) =>
+                      m.id === event.messageId ? { ...m, role: "user" as const, delivery: "sent" as const } : m
+                    )
+                  }
+                }
+              })
+            }
+            return
+          }
           // Route strictly to `(accountId, selectedAgentId)` or explicit `conversationId`
           const targets = event.conversationId
             ? store.bots.filter(
