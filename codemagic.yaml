@@ -1,0 +1,142 @@
+# Codemagic CI/CD workflows for BotArk on Apple Silicon (Mac mini M2).
+# Free personal tier includes 500 macOS M2 build minutes/month (1 concurrent build).
+# No automatic `triggering:` is configured so routine pushes don't consume macOS
+# minutes — start builds manually from the Codemagic dashboard ("Start new build").
+#
+# Optional GitHub Release publishing:
+#   Add an Environment variable group named `github_release` in Codemagic App settings
+#   with a secret `GH_TOKEN` (GitHub PAT having `Contents: Read and write` on this repo).
+
+workflows:
+  macos-desktop-arm64:
+    name: Build macOS arm64 (unsigned)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    inputs:
+      version:
+        description: "Override version label (leave empty to use package.json version)"
+        type: string
+        default: ""
+      run_tests:
+        description: "Run typecheck and unit tests before packaging"
+        type: boolean
+        default: true
+    environment:
+      node: 24
+      groups:
+        - github_release
+      vars:
+        CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        GITHUB_REPO: "truongtv22/botark"
+    cache:
+      cache_paths:
+        - $HOME/.npm
+        - $HOME/Library/Caches/electron
+        - $HOME/Library/Caches/electron-builder
+    scripts:
+      - name: Install dependencies
+        script: npm ci
+      - name: Typecheck & test
+        script: npm run typecheck && npm test
+        when:
+          condition: ${{ inputs.run_tests }}
+      - name: Build app bundle (unsigned, arm64)
+        script: npm run dist:mac -- --arm64 --publish never
+      - name: Collect artifacts
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          mkdir -p dist-out
+          cp release/*.dmg release/*.zip dist-out/
+          ls -lh dist-out/
+      - name: Create GitHub release (if GH_TOKEN is set)
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "GH_TOKEN is not set — skipping GitHub Release creation (artifacts remain downloadable in Codemagic)."
+            exit 0
+          fi
+          repo="${CM_REPO_SLUG:-$GITHUB_REPO}"
+          version="${{ inputs.version }}"
+          if [ -z "$version" ]; then
+            version="$(node -p "require('./package.json').version")"
+          fi
+          tag="desktop-v${version}-cm${BUILD_NUMBER:-1}"
+          short_sha="$(printf '%.7s' "${CM_COMMIT:-$(git rev-parse --short HEAD)}")"
+          notes="$(printf '%s\n\n%s\n%s' \
+            "BotArk **${version}** — macOS Apple Silicon (arm64), **unsigned** build of commit ${short_sha} (built on Codemagic M2)." \
+            "Includes the Grok MCP Control feature." \
+            "First launch on macOS: right-click → Open, or \`xattr -cr /Applications/BotArk.app\` (Gatekeeper, app is unsigned).")"
+          gh release create "$tag" --repo "$repo" \
+            --title "BotArk ${version} (macOS arm64, unsigned)" \
+            --notes "$notes" \
+            dist-out/*
+    artifacts:
+      - dist-out/*.dmg
+      - dist-out/*.zip
+
+  ios-unsigned-ipa:
+    name: Build iOS IPA (unsigned)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    inputs:
+      version:
+        description: "Override version label (leave empty to use ios/BotArk/project.yml MARKETING_VERSION)"
+        type: string
+        default: ""
+    environment:
+      xcode: latest
+      groups:
+        - github_release
+      vars:
+        GITHUB_REPO: "truongtv22/botark"
+    scripts:
+      - name: Show Xcode version
+        script: xcodebuild -version
+      - name: Build app (unsigned, device)
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          xcodebuild \
+            -project ios/BotArk/BotArk.xcodeproj \
+            -target BotArk \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            SYMROOT="$(pwd)/build/SYM" OBJROOT="$(pwd)/build/OBJ" build
+      - name: Pack IPA
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          mkdir -p Payload
+          cp -R build/SYM/Release-iphoneos/BotArk.app Payload/
+          zip -qry BotArk-unsigned.ipa Payload
+          ls -lh BotArk-unsigned.ipa
+      - name: Create GitHub release (if GH_TOKEN is set)
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "GH_TOKEN is not set — skipping GitHub Release creation (IPA remains downloadable in Codemagic)."
+            exit 0
+          fi
+          repo="${CM_REPO_SLUG:-$GITHUB_REPO}"
+          version="${{ inputs.version }}"
+          if [ -z "$version" ]; then
+            version="$(grep -m1 -E 'MARKETING_VERSION' ios/BotArk/project.yml | awk '{print $2}' | tr -d '"')"
+          fi
+          tag="ios-v${version}-cm${BUILD_NUMBER:-1}"
+          short_sha="$(printf '%.7s' "${CM_COMMIT:-$(git rev-parse --short HEAD)}")"
+          notes="$(printf '%s\n\n%s\n%s' \
+            "BotArk for iOS **${version}** — **unsigned** IPA of commit ${short_sha} (built on Codemagic M2)." \
+            "Minimum iOS 17+. Sideload with eSign/Feather/Sideloadly (free Apple ID → re-sign every 7 days)." \
+            "Companion app for BotArk Desktop — pair over LAN/QR, or AirDrop a \`.botark-sync\` bundle.")"
+          gh release create "$tag" --repo "$repo" \
+            --title "BotArk iOS ${version} (unsigned IPA)" \
+            --notes "$notes" \
+            BotArk-unsigned.ipa
+    artifacts:
+      - BotArk-unsigned.ipa
