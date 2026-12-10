@@ -1,4 +1,5 @@
 import { DISPLAY_LOCALE_CHANNEL, isDisplayLocale } from '@shared/displayLocale'
+import { DISPATCH_MCP_CHANNEL } from '@shared/dispatchMcp'
 import type { GeminiEvent } from '@shared/gemini'
 import { SETTINGS_MENU_CHANNEL } from '@shared/settingsMenu'
 import { SLACK_CHANNEL, SLACK_INBOUND, type SlackInbound } from '@shared/slack'
@@ -32,6 +33,7 @@ import {
 import {
   MOBILE_SYNC_CHANNELS,
   type MobileRelayCommand,
+  type MobileRoomSendCommand,
   type MobileSendCommand,
   type MobileSendResult,
   type MobileSyncStateView
@@ -266,6 +268,9 @@ const bridge: BotHubBridge = {
   workspacePortal: {
     manage: (request) => ipcRenderer.invoke(WORKSPACE_PORTAL_CHANNEL, request)
   },
+  dispatchMcp: {
+    request: (request) => ipcRenderer.invoke(DISPATCH_MCP_CHANNEL, request)
+  },
   mobileSync: {
     getState: () => ipcRenderer.invoke(MOBILE_SYNC_CHANNELS.getState),
     start: () => ipcRenderer.invoke(MOBILE_SYNC_CHANNELS.start),
@@ -299,6 +304,19 @@ const bridge: BotHubBridge = {
       }
       ipcRenderer.on(MOBILE_SYNC_CHANNELS.sendCommand, handler)
       return () => ipcRenderer.removeListener(MOBILE_SYNC_CHANNELS.sendCommand, handler)
+    },
+    onSendRoomCommand: (listener) => {
+      const handler = (_event: unknown, requestId: string, command: MobileRoomSendCommand) => {
+        let result: MobileSendResult
+        try {
+          result = listener(command)
+        } catch {
+          result = { ok: false, status: 503, message: 'Desktop could not queue the room message' }
+        }
+        ipcRenderer.send(MOBILE_SYNC_CHANNELS.sendCommandResult, requestId, result)
+      }
+      ipcRenderer.on(MOBILE_SYNC_CHANNELS.sendRoomCommand, handler)
+      return () => ipcRenderer.removeListener(MOBILE_SYNC_CHANNELS.sendRoomCommand, handler)
     }
   },
   vault: {

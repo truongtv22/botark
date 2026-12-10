@@ -5,6 +5,7 @@ import { registerWorkspaceIpc, stopWorkspaces } from './mcp/hub'
 import { registerGrokControlIpc, startGrokControlMcp, stopGrokControlMcp } from './mcp/grokControlIpc'
 import { getGrokControlAutoStart } from './mcp/grokControl'
 import { registerWorkspacePortalIpc, stopWorkspacePortals } from './mcp/workspacePortal'
+import { registerDispatchMcpIpc, stopDispatchConnector } from './mcp/dispatchIpc'
 import { join } from 'node:path'
 import { app, autoUpdater, BrowserWindow, ipcMain, Menu, shell } from 'electron'
 import { SETTINGS_MENU_CHANNEL } from '@shared/settingsMenu'
@@ -277,6 +278,7 @@ app.on('before-quit', (event) => {
     stopSlack(),
     stopWorkspaces(),
     stopWorkspacePortals(),
+    stopDispatchConnector(),
     stopMobileSyncServer(),
     stopGrokControlMcp(),
     closeAllLocalProxyBridges()
@@ -317,6 +319,7 @@ app.whenReady().then(async () => {
   registerVaultIpc()
   registerWorkspaceIpc(() => mainWindow)
   registerWorkspacePortalIpc(() => mainWindow)
+  registerDispatchMcpIpc(() => mainWindow)
   registerSlackIpc(() => mainWindow)
   registerDisplayIpc()
   mainWindow = createMainWindow()

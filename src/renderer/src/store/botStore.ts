@@ -1,6 +1,6 @@
 import { thoughtTools } from '@adapters/gemini/adapter'
 import { create } from 'zustand'
-import { persist, type PersistStorage } from 'zustand/middleware'
+import { persist } from 'zustand/middleware'
 import { shallow } from 'zustand/shallow'
 import { adapterRegistry } from '@adapters/registry'
 import { AdapterError, type AttachmentMeta, type ConnectionStatus, type IncomingMessage, type PlatformId, type SendReceipt } from '@adapters/types'
@@ -17,10 +17,11 @@ import {
   nameOrPlatformDefault, newCueBotName, PROXY_POOL_PLATFORMS, proxyPoolArgsForAccounts, syncedCueBotName, uniqueGroupName
 } from './botNaming'
 import {
-  ATTACHMENTS_LOST_TEXT, clearNoReplyFlag, createDeliveryAttempts, createSafeStorage, deliveryAfterError,
+  ATTACHMENTS_LOST_TEXT, clearNoReplyFlag, createDeliveryAttempts, deliveryAfterError,
   formatDeliveryError, hasLostAttachments, sanitizePersisted, SEND_HARD_TIMEOUT_MS, SEND_STILL_PENDING_TEXT,
-  SEND_TIMEOUT_TEXT, SendTimeoutError, toPersistedMessages, withTimeout
+  SEND_TIMEOUT_TEXT, SendTimeoutError, withTimeout
 } from './delivery'
+import { createShardedWorkspaceStorage } from './workspaceStorage'
 import {
   antigravityHistory, cueHistory, dotHistory, dsBotHistory, grokHistory, harkHistory, hermesHistory, mergeHydratedMessages,
   mergeIncomingReply, mergeReplyDelta, museHistory, sameChatMessage
@@ -60,40 +61,29 @@ function partializeWorkspace(state: BotHubState) {
   }
 }
 
+export const WORKSPACE_STORAGE_KEY = 'bothub-workspace-v1'
+
 type WorkspaceSnapshot = ReturnType<typeof partializeWorkspace>
-let lastWorkspace: WorkspaceSnapshot | undefined
 let warnedStorage = false
-const workspaceBacking = createSafeStorage(
-  () => (typeof localStorage === 'undefined' ? undefined : localStorage),
-  (error) => {
-    lastWorkspace = undefined
+const workspacePersistence = createShardedWorkspaceStorage<WorkspaceSnapshot>({
+  name: WORKSPACE_STORAGE_KEY,
+  backing: () => {
+    try {
+      return typeof localStorage === 'undefined' ? undefined : localStorage
+    } catch {
+      return undefined
+    }
+  },
+  onError: (error) => {
     if (warnedStorage) return
     warnedStorage = true
     console.warn('[bothub] could not save workspace:', error instanceof Error ? error.name : 'error')
   },
-  { debounceMs: 350 }
-)
-const workspaceStorage: PersistStorage<WorkspaceSnapshot> = {
-  getItem(name) {
-    const saved = workspaceBacking.getItem(name)
-    return saved ? JSON.parse(saved) : null
-  },
-  setItem(name, value) {
-    if (lastWorkspace && shallow(lastWorkspace, value.state)) return
-    const state = value.state
-    lastWorkspace = state
-    workspaceBacking.setItem(name, () => JSON.stringify({
-      ...value,
-      state: { ...state, messages: toPersistedMessages(state.messages) }
-    }))
-  },
-  removeItem(name) {
-    lastWorkspace = undefined
-    workspaceBacking.removeItem(name)
-  }
-}
+  debounceMs: 350
+})
 
-export const flushWorkspacePersistence = workspaceBacking.flush
+export const flushWorkspacePersistence = workspacePersistence.flush
+export const clearWorkspacePersistence = workspacePersistence.clearAll
 
 if (typeof window !== 'undefined') {
   window.addEventListener?.('beforeunload', flushWorkspacePersistence)
@@ -142,6 +132,8 @@ export interface BotHubState {
   webSessionByBot: Record<string, boolean>
   /** Optional deep-link URL to open inside the embedded platform web session. */
   webSessionTargetUrl: string | null
+  /** Open the unified Workspace Canvas (Needs you + Working now + Artifacts) in the main pane. */
+  canvasOpen: boolean
   /** Open the dedicated Grok Bot-style Settings view in the main pane. */
   settingsOpen: boolean
   settingsTab:
@@ -157,6 +149,7 @@ export interface BotHubState {
     | 'cue-accounts'
     | 'ds-bot-accounts'
     | 'mcp-hub'
+    | 'dispatch-mcp'
     | 'mobile-sync'
     | 'grok-mcp'
     | 'proxy-pool'
@@ -194,6 +187,8 @@ export interface BotHubState {
   toggleWebSession: () => void
   openWebSessionAt: (url?: string | null) => void
   closeWebSession: () => void
+  openCanvas: () => void
+  closeCanvas: () => void
   setSettingsOpen: (
     open: boolean,
     tab?:
@@ -209,6 +204,7 @@ export interface BotHubState {
       | 'cue-accounts'
       | 'ds-bot-accounts'
       | 'mcp-hub'
+      | 'dispatch-mcp'
       | 'mobile-sync'
       | 'grok-mcp'
       | 'proxy-pool'
@@ -335,15 +331,26 @@ function omitKey<T>(record: Record<string, T>, key: string): Record<string, T> {
   return rest
 }
 
+/** Active turns stream at the tail of the transcript, so scan backwards. */
+function findMessageIndex(list: ChatMessage[], messageId: string, accountId?: string): number {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const m = list[i]!
+    if (m.id === messageId && (accountId === undefined || m.accountId === accountId)) return i
+  }
+  return -1
+}
+
 export const useBotStore = create<BotHubState>()(
   persist((set, get) => {
   const updateMessage = (botId: string, messageId: string, patch: Partial<ChatMessage>) =>
     set((state) => {
       const list = state.messages[botId]
-      if (!list?.some((m) => m.id === messageId)) return state
-      return {
-        messages: { ...state.messages, [botId]: list.map((m) => (m.id === messageId ? { ...m, ...patch } : m)) }
-      }
+      if (!list) return state
+      const idx = findMessageIndex(list, messageId)
+      if (idx < 0) return state
+      const next = list.slice()
+      next[idx] = { ...next[idx]!, ...patch }
+      return { messages: { ...state.messages, [botId]: next } }
     })
 
   const patchBot = (botId: string, patch: (bot: Bot) => Partial<Bot>) =>
@@ -819,6 +826,7 @@ export const useBotStore = create<BotHubState>()(
     webSessionOpen: false,
     webSessionByBot: {},
     webSessionTargetUrl: null,
+    canvasOpen: false,
     settingsOpen: false,
     settingsTab: 'overview',
     activeDocument: null,
@@ -878,6 +886,7 @@ export const useBotStore = create<BotHubState>()(
         return {
           selectedBotId: botId,
           settingsOpen: false,
+          canvasOpen: false,
           webSessionOpen: nextWebSessionOpen,
           webSessionByBot: rememberedMap,
           webSessionTargetUrl: state.selectedBotId === botId ? state.webSessionTargetUrl : null,
@@ -1043,9 +1052,14 @@ export const useBotStore = create<BotHubState>()(
       }
     },
 
+    openCanvas: () => set({ canvasOpen: true, settingsOpen: false }),
+
+    closeCanvas: () => set({ canvasOpen: false }),
+
     setSettingsOpen: (open, tab) =>
       set((state) => ({
         settingsOpen: open,
+        canvasOpen: open ? false : state.canvasOpen,
         settingsTab: tab ?? state.settingsTab
       })),
 
@@ -1308,7 +1322,7 @@ export const useBotStore = create<BotHubState>()(
         if (!targetBot) return state
         const botId = targetBot.id
         const list = state.messages[botId] ?? []
-        const existingIdx = list.findIndex((m) => m.id === incoming.id && m.accountId === incoming.accountId)
+        const existingIdx = findMessageIndex(list, incoming.id, incoming.accountId)
         const prev = list[existingIdx]
         const authoritative = Boolean((incoming as { authoritative?: boolean }).authoritative)
         const message = mergeIncomingReply(prev, incoming, targetBot, authoritative)
@@ -1319,9 +1333,13 @@ export const useBotStore = create<BotHubState>()(
           return accounts === state.accounts ? state : { accounts }
         }
         finalizedReplies.add(message)
-        const nextList = existingIdx >= 0
-          ? list.map((m, i) => (i === existingIdx ? message : m))
-          : clearNoReplyFlag([...list, message], incoming.accountId)
+        let nextList: ChatMessage[]
+        if (existingIdx >= 0) {
+          nextList = list.slice()
+          nextList[existingIdx] = message
+        } else {
+          nextList = clearNoReplyFlag([...list, message], incoming.accountId)
+        }
         return withIncomingReply(state, targetBot, nextList, existingIdx < 0, accounts)
       }),
 
@@ -1331,7 +1349,7 @@ export const useBotStore = create<BotHubState>()(
         if (!targetBot) return state
         const botId = targetBot.id
         const list = state.messages[botId] ?? []
-        const existingIdx = list.findIndex((m) => m.id === messageId && m.accountId === accountId)
+        const existingIdx = findMessageIndex(list, messageId, accountId)
         const liveAccounts = applyAccountLive(state.accounts, accountId, 'busy', ['offline', 'error'])
         if (existingIdx >= 0) {
           const prevMsg = list[existingIdx]!
@@ -1444,14 +1462,11 @@ export const useBotStore = create<BotHubState>()(
     setMessageWidgets: (botId, messageId, widgets) =>
       set((state) => {
         const list = state.messages[botId] ?? []
-        const idx = list.findIndex((m) => m.id === messageId)
+        const idx = findMessageIndex(list, messageId)
         if (idx < 0) return state
-        return {
-          messages: {
-            ...state.messages,
-            [botId]: list.map((m, i) => (i === idx ? { ...m, widgets } : m))
-          }
-        }
+        const next = list.slice()
+        next[idx] = { ...next[idx]!, widgets }
+        return { messages: { ...state.messages, [botId]: next } }
       }),
 
     selectChatOption: async (botId, messageId, widgetId, selectedText, optionIndex) => {
@@ -2219,8 +2234,8 @@ export const useBotStore = create<BotHubState>()(
       }
 
       let agents = adapter.listCachedAgents?.(accountId) ?? []
-      if (agents.length === 0 && adapter.refreshAgents) {
-        agents = await adapter.refreshAgents(accountId).catch(() => [])
+      if ((agents.length === 0 || opts?.includeDismissed) && adapter.refreshAgents) {
+        agents = await adapter.refreshAgents(accountId).catch(() => agents)
       }
 
       const authSt =
@@ -3167,8 +3182,8 @@ export const useBotStore = create<BotHubState>()(
   }
   },
   {
-    name: 'bothub-workspace-v1',
-    storage: workspaceStorage,
+    name: WORKSPACE_STORAGE_KEY,
+    storage: workspacePersistence.storage,
     // Nothing is in flight after a restart; drop stale `sending`/`pending`.
     merge: (persisted, current) => {
       const restored = { ...current, ...sanitizePersisted((persisted ?? {}) as Partial<BotHubState>) }
@@ -3177,10 +3192,7 @@ export const useBotStore = create<BotHubState>()(
         webSessionOpen: restored.selectedBotId ? restored.webSessionByBot[restored.selectedBotId] === true : false
       }
     },
-    partialize: partializeWorkspace,
-    onRehydrateStorage: () => (state) => {
-      if (state) lastWorkspace = partializeWorkspace(state)
-    }
+    partialize: partializeWorkspace
   }
 )
 )
